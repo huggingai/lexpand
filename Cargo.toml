@@ -1,0 +1,17 @@
+[package]
+name = "lexpand"
+version = "0.1.0-preview.1"
+edition = "2024"
+rust-version = "1.85"
+description = "Small offline query expansion for command-line search"
+license = "MIT"
+repository = "https://github.com/huggingai/lexpand"
+
+[[bin]]
+name = "le"
+path = "src/main.rs"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
