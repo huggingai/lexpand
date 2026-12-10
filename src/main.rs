@@ -7,7 +7,6 @@ use lexpand::{Result, model::Model};
 fn run() -> Result<()> {
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     let mut lang = "en".to_owned();
-    let mut lines = false;
     loop {
         match args.first().map(String::as_str) {
             Some("--lang") => {
@@ -18,7 +17,6 @@ fn run() -> Result<()> {
                 args.remove(0);
             }
             Some("--lines") => {
-                lines = true;
                 args.remove(0);
             }
             _ => break,
@@ -39,10 +37,10 @@ fn run() -> Result<()> {
         "--help" => println!(
             "Usage: le [--lang LANG] [--lines] QUERY\n\n\
              Expand a query into related terms for command-line search.\n\
-             Output: one line of space-separated terms, original query first.\n\
+             Output: one complete term per line, original query first.\n\
              No trusted neighbor: return the original query only.\n\n\
              --lang LANG  restrict query lookup and results to this language (default: en).\n\
-             --lines      output one complete term per line for rg -F -f.\n\
+             --lines      compatibility flag; line-separated output is the default.\n\
              Model: LEXPAND_MODEL, or lexpand.lxp beside this executable."
         ),
         "--version" => println!("le {}", env!("CARGO_PKG_VERSION")),
@@ -57,7 +55,7 @@ fn run() -> Result<()> {
             let model = Model::read(&path)?;
             let mut output = query.clone();
             for (term, _) in model.neighbors(&query, &lang) {
-                output.push(if lines { '\n' } else { ' ' });
+                output.push('\n');
                 output.push_str(term);
             }
             let mut stdout = io::stdout().lock();

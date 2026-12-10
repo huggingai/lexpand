@@ -4,33 +4,35 @@ Small offline query expansion for command-line search. The executable is `le`.
 
 ## Download and run
 
-Download the archive for your platform from [Releases](https://github.com/huggingai/lexpand/releases), extract it, and run:
+Download the archive for your platform from [Releases](https://github.com/huggingai/lexpand/releases), extract it, and install:
 
 ```sh
-./le PPO
-./le --lang zh "机器学习"
+sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
+le PPO
+le --lang zh 客户端
 ```
 
 Keep `le` and `lexpand.lxp` in the same directory. Release archives include both files; no Python, GPU, network connection, or separate model download is needed at runtime.
 
-The preview model is experimental. Expansion relevance has not passed independent acceptance testing. Review expanded terms before relying on search results.
+The macOS executable is ad-hoc signed and is not Apple-notarized. After you choose to install it, `install.sh` removes the quarantine attribute only from the installed `le` executable. For direct use from the extracted directory, run `xattr -d com.apple.quarantine ./le` once if macOS blocks it.
+
+The included model supports English and Chinese. Expansion is conservative: a query may return no additional terms. Review the terms for your search context.
 
 ## Use with search tools
 
 ```sh
-./le --lines --lang en PPO | rg -F -f - /path/to/files
+le PPO | rg -F -f - /path/to/files
 ```
 
-`--lines` preserves multi-word terms as separate search patterns. The same pattern list works with `grep -F -f`.
+Output contains one complete term per line, preserving multi-word search patterns. `--lines` remains available as a compatibility flag. The same pattern list works with `grep -F -f`.
 
 ## Install on your PATH
 
 From the extracted directory:
 
 ```sh
-install -d "$HOME/.local/bin"
-install -m 755 le "$HOME/.local/bin/le"
-install -m 644 lexpand.lxp "$HOME/.local/bin/lexpand.lxp"
+sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
 le PPO
 ```
@@ -42,9 +44,10 @@ le [--lang LANG] [--lines] QUERY
 ```
 
 - The original query is always returned first.
+- Each complete term occupies its own line.
 - Up to eight additional terms may be returned.
 - `--lang` restricts lookup and expansion to one language; the default is `en`.
-- Quote multi-word queries. Use `--lines` for one complete term per output line.
+- Quote multi-word queries. `--lines` is accepted for compatibility.
 - Unknown queries and queries without accepted neighbors are returned unchanged.
 - Set `LEXPAND_MODEL` to use a model from another path.
 - Errors go to stderr and return exit code 2.

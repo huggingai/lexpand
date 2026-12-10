@@ -6,6 +6,41 @@ use crate::Result;
 
 const MAGIC: &[u8; 4] = b"LXP2";
 const MAX_EXPANSIONS: usize = 8;
+const ALIAS_THRESHOLD: f32 = 0.9;
+const SEMANTIC_MARGIN: f32 = 0.05;
+
+fn acronym_matches(short: &str, full: &str) -> bool {
+    if !(3..=10).contains(&short.len()) || !short.bytes().all(|c| c.is_ascii_uppercase()) {
+        return false;
+    }
+    let words = full
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>();
+    let initials = |skip: bool| {
+        words
+            .iter()
+            .filter(|word| {
+                !skip
+                    || ![
+                        "a", "an", "the", "of", "and", "for", "in", "on", "to", "with",
+                    ]
+                    .iter()
+                    .any(|stop| word.eq_ignore_ascii_case(stop))
+            })
+            .map(|word| word.as_bytes()[0].to_ascii_uppercase())
+            .collect::<Vec<_>>()
+    };
+    short.as_bytes() == initials(false) || short.as_bytes() == initials(true)
+}
+
+fn identifier_pair(a: &str, b: &str) -> bool {
+    a.is_ascii()
+        && b.is_ascii()
+        && !a.chars().any(char::is_whitespace)
+        && !b.chars().any(char::is_whitespace)
+        && a.bytes().chain(b.bytes()).any(|c| c.is_ascii_uppercase())
+}
 
 pub struct Term {
     pub text: String,
@@ -18,6 +53,7 @@ pub struct Model {
     pub threshold: f32,
     vectors: Vec<i8>,
     norms: Vec<f32>,
+    format: u8,
 }
 
 impl Model {
@@ -34,10 +70,16 @@ impl Model {
             }
             vectors.extend(row.iter().map(|x| (127.0 * x / norm).round() as i8));
         }
-        Self::new(terms, dim, threshold, vectors)
+        Self::new(terms, dim, threshold, vectors, 2)
     }
 
-    fn new(terms: Vec<Term>, dim: usize, threshold: f32, vectors: Vec<i8>) -> Result<Self> {
+    fn new(
+        terms: Vec<Term>,
+        dim: usize,
+        threshold: f32,
+        vectors: Vec<i8>,
+        format: u8,
+    ) -> Result<Self> {
         if terms.is_empty() || dim == 0 || dim > 4096 || vectors.len() != terms.len() * dim {
             return Err("invalid model dimensions".into());
         }
@@ -73,6 +115,7 @@ impl Model {
             threshold,
             vectors,
             norms,
+            format,
         })
     }
 
@@ -80,9 +123,11 @@ impl Model {
         let mut reader = BufReader::new(File::open(path)?);
         let mut magic = [0; 4];
         reader.read_exact(&mut magic)?;
-        if &magic != MAGIC {
-            return Err("invalid model magic".into());
-        }
+        let format = match &magic {
+            b"LXP2" => 2,
+            b"LXP3" => 3,
+            _ => return Err("invalid model magic".into()),
+        };
         let mut word = [0; 4];
         reader.read_exact(&mut word)?;
         let count = u32::from_le_bytes(word) as usize;
@@ -115,12 +160,12 @@ impl Model {
         if reader.read(&mut [0])? != 0 {
             return Err("trailing model data".into());
         }
-        Self::new(terms, dim, threshold, vectors)
+        Self::new(terms, dim, threshold, vectors, format)
     }
 
     pub fn write(&self, path: &Path) -> Result<()> {
         let mut writer = BufWriter::new(File::create_new(path)?);
-        writer.write_all(MAGIC)?;
+        writer.write_all(if self.format == 3 { b"LXP3" } else { MAGIC })?;
         writer.write_all(&u32::try_from(self.terms.len())?.to_le_bytes())?;
         writer.write_all(&u32::try_from(self.dim)?.to_le_bytes())?;
         writer.write_all(&self.threshold.to_le_bytes())?;
@@ -145,6 +190,8 @@ impl Model {
             return Vec::new();
         };
         let input = &self.vectors[index * self.dim..(index + 1) * self.dim];
+        let mut best = f32::NEG_INFINITY;
+        let mut second = f32::NEG_INFINITY;
         let mut scores = self
             .vectors
             .chunks_exact(self.dim)
@@ -159,9 +206,30 @@ impl Model {
                     .map(|(&a, &b)| i32::from(a) * i32::from(b))
                     .sum::<i32>();
                 let score = dot as f32 / (self.norms[index] * self.norms[i]);
-                (score >= self.threshold).then_some((self.terms[i].text.as_str(), score))
+                if score > best {
+                    second = best;
+                    best = score;
+                } else if score > second {
+                    second = score;
+                }
+                (score >= self.threshold.min(ALIAS_THRESHOLD))
+                    .then_some((self.terms[i].text.as_str(), score))
             })
             .collect::<Vec<_>>();
+        let query_term = self.terms[index].text.as_str();
+        scores.retain(|&(candidate, score)| {
+            if self.format == 2 {
+                return score >= self.threshold;
+            }
+            let semantic = score >= self.threshold
+                && score == best
+                && best - second >= SEMANTIC_MARGIN
+                && !identifier_pair(query_term, candidate);
+            let alias = score >= ALIAS_THRESHOLD
+                && (acronym_matches(query_term, candidate)
+                    || acronym_matches(candidate, query_term));
+            semantic || alias
+        });
         scores.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
         scores.truncate(MAX_EXPANSIONS);
         scores
