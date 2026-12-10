@@ -13,7 +13,7 @@ le PPO
 le --lang zh 客户端
 ```
 
-Keep `le` and `lexpand.lxp` in the same directory. Release archives include both files; no Python, GPU, network connection, or separate model download is needed at runtime.
+By default, keep `le` and `lexpand.lxp` in the same directory. Release archives include both files; no Python, GPU, network connection, or separate model download is needed at runtime.
 
 The macOS executable is ad-hoc signed and is not Apple-notarized. After you choose to install it, `install.sh` removes the quarantine attribute only from the installed `le` executable. For direct use from the extracted directory, run `xattr -d com.apple.quarantine ./le` once if macOS blocks it.
 
@@ -37,10 +37,17 @@ export PATH="$HOME/.local/bin:$PATH"
 le PPO
 ```
 
+## Choose a model
+
+```sh
+le --model /path/to/lexpand.lxp PPO
+le --model /path/to/lexpand.lxp --lang zh 客户端
+```
+
 ## Usage
 
 ```text
-le [--lang LANG] [--lines] QUERY
+le [--model PATH] [--lang LANG] [--lines] QUERY
 ```
 
 - The original query is always returned first.
@@ -49,7 +56,7 @@ le [--lang LANG] [--lines] QUERY
 - `--lang` restricts lookup and expansion to one language; the default is `en`.
 - Quote multi-word queries. `--lines` is accepted for compatibility.
 - Unknown queries and queries without accepted neighbors are returned unchanged.
-- Set `LEXPAND_MODEL` to use a model from another path.
+- Model path priority: `--model PATH`, then `LEXPAND_MODEL`, then `lexpand.lxp` beside the executable. An invalid explicit path returns an error.
 - Errors go to stderr and return exit code 2.
 
 ## Build
@@ -64,7 +71,7 @@ cargo build --release --locked
 To use a model from a release archive:
 
 ```sh
-LEXPAND_MODEL=/path/to/lexpand.lxp ./target/release/le PPO
+./target/release/le --model /path/to/lexpand.lxp PPO
 ```
 
 ## License
